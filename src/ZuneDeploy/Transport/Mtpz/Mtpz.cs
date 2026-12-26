@@ -22,22 +22,11 @@ using System.Security.Cryptography;
 
 namespace ZuneDeploy.Transport.Mtpz;
 
-internal sealed class MtpzKeys {
-    public required BigInteger Modulus { get; init; }
-    public required BigInteger PrivateExponent { get; init; }
-    public required byte[] Certificate { get; init; }
-    public required int RsaSize { get; init; }
-
-    public static MtpzKeys Load(string path) {
-        var lines = File.ReadAllLines(path).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
-        var modulus = Convert.FromHexString(lines[2]);
-        return new MtpzKeys {
-            Modulus = new BigInteger(modulus, isUnsigned: true, isBigEndian: true),
-            PrivateExponent = new BigInteger(Convert.FromHexString(lines[3]), isUnsigned: true, isBigEndian: true),
-            Certificate = Convert.FromHexString(lines[4]),
-            RsaSize = modulus.SkipWhile(b => b == 0).Count(),
-        };
-    }
+internal class MtpzKeys {
+    public BigInteger Modulus { get; protected set; }
+    public BigInteger PrivateExponent { get; protected set; }
+    public byte[] Certificate { get; protected set; } = [];
+    public int RsaSize { get; protected set; }
 
     // RSA_private_decrypt/encrypt
     public byte[] GetRawPrivate(ReadOnlySpan<byte> input) {

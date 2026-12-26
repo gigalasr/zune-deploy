@@ -80,14 +80,10 @@ internal sealed class ZuneConnection {
 
     private Result Authenticate() {
         ushort[] mtpzOperations = [0x9212, 0x9213, 0x9214, 0x9215, 0x9216];
-        var keyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".mtpz-data");
-        if (!File.Exists(keyPath)) {
-            keyPath = ".mtpz-data";
-        }
-        if (!mtpzOperations.All(_deviceInfo!.Operations.Contains) || !File.Exists(keyPath)) {
+        if (!mtpzOperations.All(_deviceInfo!.Operations.Contains)) {
             return Result.ErrorHandshakeFailed;
         }
-        var keys = MtpzKeys.Load(keyPath);
+        var keys = new ZuneMtpz();
 
         if (_deviceInfo.DeviceProperties.Contains(0xD406)) {
             const string initiator = "zune-deploy - MTPZClassDriver";

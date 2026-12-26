@@ -6,11 +6,7 @@ namespace ZuneDeploy.Tests.Transport;
 public class MtpzTests {
     [Fact]
     public void CertificateMessage() {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(dir.FullName, "docs/.mtpz-data"))) {
-            dir = dir.Parent!;
-        }
-        var keys = MtpzKeys.Load(Path.Combine(dir.FullName, "docs/.mtpz-data"));
+        var keys = new ZuneMtpz();
         var challenge = Enumerable.Range(1, 16).Select(i => (byte)i).ToArray();
 
         var message = MtpzCrypto.GenerateCertificateMessage(keys, challenge).Message;
