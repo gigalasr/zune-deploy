@@ -1,4 +1,3 @@
-using NativeGen;
 using ZuneDeploy.Transport.Mtpz;
 using ZuneDeploy.Transport.Ptp;
 using ZuneDeploy.Transport.Usb;
@@ -21,67 +20,57 @@ internal sealed class ZuneConnection {
 
     public byte DeviceFamily { get; private set; }
 
-    public static Result Open(out ZuneConnection? connection) {
-        connection = null;
-        // Try Zune HD
-        var result = OpenTransport(0x045E, 0x063E, out var transport);
-        // SD?
-        if (result == Result.ErrorNoDevice) {
-            result = OpenTransport(0x045E, 0x0710, out transport);
-        }
-        if (result != Result.Ok) {
-            return result;
-        }
-
-        var zune = new ZuneConnection(transport!);
+    public static async Task<ZuneConnection> OpenAsync() {
+        ITransport transport;
         try {
-            result = zune.Connect();
+            // Try Zune HD
+            transport = await OpenTransportAsync(0x045E, 0x063E);
+        } catch (TransportNoDeviceException) {
+            // SD?
+            transport = await OpenTransportAsync(0x045E, 0x0710);
+        }
+
+        var zune = new ZuneConnection(transport);
+        try {
+            await zune.ConnectAsync();
         } catch {
-            result = Result.ErrorConnectionFailed;
+            await zune.CloseAsync();
+            throw;
         }
-
-        if (result != Result.Ok) {
-            zune.Close();
-            return result;
-        }
-        connection = zune;
-        return Result.Ok;
+        return zune;
     }
 
-    private static Result OpenTransport(ushort vendorId, ushort productId, out ITransport? transport) {
+    private static Task<ITransport> OpenTransportAsync(ushort vendorId, ushort productId) {
         if (OperatingSystem.IsWindows()) {
-            var result = WinUsbTransport.Open(vendorId, productId, out var winUsb);
-            transport = winUsb;
-            return result;
+            return Task.FromResult<ITransport>(WinUsbTransport.Open(vendorId, productId));
         } else {
-            var result = AftlTransport.Open(vendorId, productId, out var aftl);
-            transport = aftl;
-            return result;
+            return Task.FromResult<ITransport>(AftlTransport.Open(vendorId, productId));
         }
     }
 
-    private Result Connect() {
-        _ptp.TryRunTransaction(0x1002, 1); // OpenSession
+    private async Task ConnectAsync() {
+        await _ptp.RunTransactionAsync(0x1002, parameters: [1]); // OpenSession
 
-        if (!_ptp.TryRunTransaction(0x1001, [], null, out var deviceInfo)) { // GetDeviceInfo
-            return Result.ErrorConnectionFailed;
+        var deviceInfo = await _ptp.RunTransactionAsync(0x1001); // GetDeviceInfo
+        if (!deviceInfo.Ok) {
+            throw new TransportConnectionFailedException();
         }
-        _deviceInfo = DeviceInfo.Parse(deviceInfo!);
+        _deviceInfo = DeviceInfo.Parse(deviceInfo.Data);
 
-        _ptp.TryRunTransaction(0x1015, [0xD21A], null, out var identification); // GetDevicePropValue
-        DeviceFamily = identification![3];
+        var identification = await _ptp.RunTransactionAsync(0x1015, parameters: [0xD21A]); // GetDevicePropValue
+        DeviceFamily = identification.Data[3];
 
         // Fail if session not authenticated
-        if (_ptp.TryRunTransaction(0x9220)) { // XNAOpenSession
-            return Result.Ok;
+        if ((await _ptp.RunTransactionAsync(0x9220)).Ok) { // XNAOpenSession
+            return;
         }
-        return Authenticate();
+        await AuthenticateAsync();
     }
 
-    private Result Authenticate() {
+    private async Task AuthenticateAsync() {
         ushort[] mtpzOperations = [0x9212, 0x9213, 0x9214, 0x9215, 0x9216];
         if (!mtpzOperations.All(_deviceInfo!.Operations.Contains)) {
-            return Result.ErrorHandshakeFailed;
+            throw new TransportHandshakeFailedException();
         }
         var keys = new ZuneMtpz();
 
@@ -90,63 +79,57 @@ internal sealed class ZuneConnection {
             var value = new byte[1 + (initiator.Length + 1) * 2];
             value[0] = (byte)(initiator.Length + 1);
             System.Text.Encoding.Unicode.GetBytes(initiator, 0, initiator.Length, value, 1);
-            _ptp.TryRunTransaction(0x1016, [0xD406], value, out _); // SetDevicePropValue
+            await _ptp.RunTransactionAsync(0x1016, [0xD406], value); // SetDevicePropValue
         }
 
-        _ptp.TryRunTransaction(0x9216); // EndTrustedAppSession
+        await _ptp.RunTransactionAsync(0x9216); // EndTrustedAppSession
         _trustedApp = true;
 
         var certificate = MtpzCrypto.GenerateCertificateMessage(keys);
-        if (!_ptp.TryRunTransaction(0x9212, [], certificate.Message, out _)) {
-            return Result.ErrorHandshakeFailed;
+        if (!(await _ptp.RunTransactionAsync(0x9212, dataOut: certificate.Message)).Ok) {
+            throw new TransportHandshakeFailedException();
         }
-        if (!_ptp.TryRunTransaction(0x9213, [], null, out var response)) { // GetWMDRMPDAppResponse
-            return Result.ErrorHandshakeFailed;
+        var response = await _ptp.RunTransactionAsync(0x9213); // GetWMDRMPDAppResponse
+        if (!response.Ok) {
+            throw new TransportHandshakeFailedException();
         }
-        var cmacKey = MtpzCrypto.VerifyResponse(keys, response!, certificate.Challenge);
-        if (!_ptp.TryRunTransaction(0x9212, [], MtpzCrypto.SignResponse(cmacKey), out _)) {
-            return Result.ErrorHandshakeFailed;
+        var cmacKey = MtpzCrypto.VerifyResponse(keys, response.Data, certificate.Challenge);
+        if (!(await _ptp.RunTransactionAsync(0x9212, dataOut: MtpzCrypto.SignResponse(cmacKey))).Ok) {
+            throw new TransportHandshakeFailedException();
         }
 
-        _ptp.TryRunTransaction(0x1005, 0x10001); // GetStorageInfo
-        return _ptp.TryRunTransaction(0x9220, MtpzCrypto.SignSessionRequest(cmacKey)) // XNAOpenSession
-            ? Result.Ok
-            : Result.ErrorHandshakeFailed;
-    }
-
-    public Result PollData(Span<byte> buffer, out int bytesRead) {
-        bytesRead = 0;
-        try {
-            if (!_ptp.TryRunTransaction(0x9223, [], null, out var data)) { // XNAReceiveData
-                return Result.ErrorReadFailed;
-            }
-            if (data == null) {
-                return Result.Ok;
-            }
-            bytesRead = data.Length;
-            if (buffer.Length < data.Length) {
-                return Result.ErrorBufferTooSmall;
-            }
-            data.CopyTo(buffer);
-            return Result.Ok;
-        } catch {
-            return Result.ErrorReadFailed;
+        await _ptp.RunTransactionAsync(0x1005, parameters: [0x10001]); // GetStorageInfo
+        if (!(await _ptp.RunTransactionAsync(0x9220, parameters: MtpzCrypto.SignSessionRequest(cmacKey))).Ok) { // XNAOpenSession
+            throw new TransportHandshakeFailedException();
         }
     }
 
-    public Result SendData(ReadOnlySpan<byte> data) {
-        try {
-            return _ptp.TryRunTransaction(0x9222, [], data.ToArray(), out _) ? Result.Ok : Result.ErrorSendFailed; // XNASendData
-        } catch {
-            return Result.ErrorSendFailed;
+    public async Task<int> PollDataAsync(byte[] buffer) {
+        var response = await _ptp.RunTransactionAsync(0x9223); // XNAReceiveData
+        if (!response.Ok) {
+            throw new TransportReadFailedException();
+        }
+        if (response.Data.Length == 0) {
+            return 0;
+        }
+        if (buffer.Length < response.Data.Length) {
+            throw new TransportBufferTooSmallException();
+        }
+        response.Data.CopyTo(buffer, 0);
+        return response.Data.Length;
+    }
+
+    public async Task SendDataAsync(byte[] data) {
+        if (!(await _ptp.RunTransactionAsync(0x9222, dataOut: data)).Ok) { // XNASendData
+            throw new TransportSendFailedException();
         }
     }
 
-    public void Close() {
+    public async Task CloseAsync() {
         ushort[] operations = _trustedApp ? [0x9221, 0x9215, 0x9216, 0x1003] : [0x9221, 0x1003];
         foreach (var operation in operations) {
             try {
-                _ptp.TryRunTransaction(operation);
+                await _ptp.RunTransactionAsync(operation);
             } catch {
                 // Ignore I guess?
             }
