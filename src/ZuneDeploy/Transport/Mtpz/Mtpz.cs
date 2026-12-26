@@ -19,6 +19,10 @@
 
 using System.Numerics;
 using System.Security.Cryptography;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Crypto.Engines;
+using Org.BouncyCastle.Crypto.Modes;
+using Org.BouncyCastle.Crypto.Parameters;
 
 namespace ZuneDeploy.Transport.Mtpz;
 
@@ -205,15 +209,17 @@ internal static class MtpzCrypto {
     }
 
     private static byte[] AesCbcDecrypt(byte[] key, ReadOnlySpan<byte> data) {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        return aes.DecryptCbc(data, new byte[16], PaddingMode.None);
+        var cipher = new BufferedBlockCipher(new CbcBlockCipher(new AesEngine()));
+        cipher.Init(false, new ParametersWithIV(new KeyParameter(key), new byte[16]));
+        return cipher.DoFinal(data.ToArray());
     }
 
     private static byte[] AesEcb(byte[] key, byte[] block) {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        return aes.EncryptEcb(block, PaddingMode.None);
+        var result = new byte[16];
+        var engine = new AesEngine();
+        engine.Init(true, new KeyParameter(key));
+        engine.ProcessBlock(block, 0, result, 0);
+        return result;
     }
 
     private static byte[] AesCmac(byte[] key, ReadOnlySpan<byte> data) {
