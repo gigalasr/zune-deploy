@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Reflection;
 
 namespace ZuneDeploy.XNA.Data;
 
@@ -22,6 +23,12 @@ public class ContainerFile {
         return new ContainerFile(
             pathInContainer, 
             () => new MemoryStream(content, writable: false));
+    }
+
+    public static ContainerFile FromResource(string pathInContainer, Assembly assembly, string resourceName) {
+        return new ContainerFile(
+            pathInContainer,
+            () => assembly.GetManifestResourceStream(resourceName)!);
     }
 
     public static ReadOnlyCollection<ContainerFile> CollectFromFolder(string root) {
