@@ -1,19 +1,44 @@
 using System.Collections.ObjectModel;
+using System.Reflection;
 
 namespace ZuneDeploy.XNA.Data;
 
-public class ContainerFile(string root, string filePath) {
-    private readonly string _pathOnDisk = filePath;
-    public string PathInContainer { init; get; } = Path.GetRelativePath(root, filePath).Replace("/", "\\");
+public class ContainerFile {
+    private readonly Func<Stream> _open;
+    public string PathInContainer { get; }
+
+    private ContainerFile(string pathInContainer, Func<Stream> open) {
+        PathInContainer = pathInContainer;
+        _open = open;
+    }
+
+    public static ContainerFile FromDisk(string root, string filePath) {
+        return new ContainerFile(
+            Path.GetRelativePath(root, filePath).Replace("/", "\\"),
+            () => File.OpenRead(filePath)
+        );
+    }
+
+    public static ContainerFile FromBytes(string pathInContainer, byte[] content) {
+        return new ContainerFile(
+            pathInContainer, 
+            () => new MemoryStream(content, writable: false));
+    }
+
+    public static ContainerFile FromResource(string pathInContainer, Assembly assembly, string resourceName) {
+        return new ContainerFile(
+            pathInContainer,
+            () => assembly.GetManifestResourceStream(resourceName)!);
+    }
 
     public static ReadOnlyCollection<ContainerFile> CollectFromFolder(string root) {
         return Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
-            .Select(f => new ContainerFile(root, f))
+            .Select(f => FromDisk(root, f))
             .ToList()
             .AsReadOnly();
     }
 
     public Stream Open() {
-        return File.OpenRead(_pathOnDisk);
+        return _open();
     }
 }

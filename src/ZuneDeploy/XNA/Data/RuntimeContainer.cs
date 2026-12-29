@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using ZuneDeploy.Transport;
@@ -23,21 +24,35 @@ public record RuntimeContainer : RuntimeContainerConfig {
 
     public static RuntimeContainer FromFolder(DirectoryInfo folder) {
         RuntimeContainerConfig config;
-        bool isDefault = true;
 
         // Override Defaults if config file exists
         string configPath = Path.Join(folder.FullName, _configName);
+        bool isDefault;
         if (Path.Exists(configPath)) {
             isDefault = false;
-            config = RuntimeContainerConfig.FromFile(configPath);
+            config = FromFile(configPath);
         } else {
             isDefault = true;
-            config = RuntimeContainerConfig.FromDefaults();
+            config = FromDefaults();
             config.Save(configPath);
         }
 
         var files = ContainerFile.CollectFromFolder(folder.FullName);
         return new RuntimeContainer(config, files, isDefault);
+    }
+
+    public static RuntimeContainer FromResources(Assembly assembly, IEnumerable<(string ResourceName, string PathInContainer)> resources) {
+        var files = resources
+            .Select(r => ContainerFile.FromResource(r.PathInContainer, assembly, r.ResourceName))
+            .ToList().AsReadOnly();
+
+        var configFile = files.FirstOrDefault(f => f.PathInContainer == _configName);
+        if (configFile == null) {
+            return new RuntimeContainer(FromDefaults(), files, isDefault: true);
+        }
+
+        using var reader = new StreamReader(configFile.Open());
+        return new RuntimeContainer(FromJsonText(reader.ReadToEnd()), files, isDefault: false);
     }
 
     public bool IsCompatible(DeviceFamily family) {

@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+    <PackageReference Include="System.Formats.Nrbf" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>ZuneDeploy.Tests</_Parameter1>
     </AssemblyAttribute>
@@ -26,12 +31,18 @@
     <AdditionalFiles Include="..\NativeLib\src/enum.hpp" />
   </ItemGroup>
 
+  <ItemGroup>
+	  <EmbeddedResource Include="Assets/DeployableRuntimes/**"
+						LogicalName="DeployableRuntimes/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <PropertyGroup>
     <NativeLibFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">libzune-deploy-native.dylib</NativeLibFile>
     <NativeLibFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">libzune-deploy-native.so</NativeLibFile>
   </PropertyGroup>
 
   <Target Name="BuildNativeLib"
+          Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
           BeforeTargets="Build"
           Inputs="../NativeLib/CMakeLists.txt"
           Outputs="../NativeLib/build/$(NativeLibFile)">
@@ -39,6 +50,7 @@
     <Exec ConsoleToMSBuild="true" Command="cmake --build ../NativeLib/build" />
   </Target>
   <Target Name="CopyNative"
+          Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
           BeforeTargets="GetCopyToOutputDirectoryItems;AssignTargetPaths"
           DependsOnTargets="BuildNativeLib">
     <ItemGroup>

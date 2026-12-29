@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Zune Deploy</title>
+    <link rel="icon" href="favicon.ico">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Didact+Gothic&family=Google+Sans+Code:ital,wght,MONO@0,300..800,1;1,300..800,1&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            color-scheme: dark;
+            background: #000;
+            color: #fff;
+            font-family: "Didact Gothic", sans-serif;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        #app, #unsupported {
+            position: fixed;
+            inset: 0;
+            display: grid;
+            transition: filter 0.2s ease-in, opacity 0.2s ease-in;
+        }
+
+        .loading > div {
+            filter: blur(2rem);
+            opacity: 0;
+        }
+
+        #app {
+            /* pixel size from zune.svg */
+            --zuxel: max(36rem / 3220, min(80dvh / 3220, 80vw / 1650));
+            grid-template-rows: minmax(8rem, 3fr) auto minmax(1rem, 1fr);
+            justify-items: center;
+            overflow: hidden auto;
+        }
+
+        #app h1 {
+            place-self: end start;
+            margin: 0 0 0 min(10vw, 50% - 825 * var(--zuxel) - 0.03em);
+            font-size: 6em;
+            font-weight: 400;
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
+        #zune {
+            box-sizing: border-box;
+            width: calc(1650 * var(--zuxel));
+            height: calc(3220 * var(--zuxel));
+            padding: calc(220 * var(--zuxel)) calc(200 * var(--zuxel)) calc(760 * var(--zuxel));
+            display: grid;
+            grid-template-rows: 1fr calc(400 * var(--zuxel)) 1fr;
+            background: url(zune.svg) center / contain no-repeat;
+            font-family: "Google Sans Code", monospace;
+            font-variation-settings: "MONO" 1;
+        }
+
+        #zune p {
+            grid-area: 3 / 1;
+            place-self: end;
+            margin: 1rem;
+            text-align: right;
+            pointer-events: none;
+        }
+
+        #install {
+            grid-area: 1 / 1 / -1 / -1;
+            position: relative;
+            border: 0;
+            background: url(plus-circle.svg) center / calc(480 * var(--zuxel)) no-repeat;
+            outline-offset: -0.5rem;
+        }
+
+        #install:enabled, #install:enabled ~ #log {
+            cursor: pointer;
+        }
+
+        #install::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: inherit;
+            transition: filter 0.2s;
+        }
+
+        #install:enabled:is(.dragover, :hover, :focus-visible, :has(~ #log:hover))::before {
+            filter: blur(calc(64 * var(--zuxel)));
+        }
+
+        #progress {
+            grid-area: 3 / 1;
+            align-self: end;
+            width: 100%;
+            height: calc(150 * var(--zuxel));
+            appearance: none;
+            pointer-events: none;
+        }
+
+        #progress::-webkit-progress-bar {
+            background: #000;
+        }
+
+        #progress::-webkit-progress-value {
+            transition: width 0.2s linear;
+            background: linear-gradient(to right, #ef5415, #e91a29 15%, #e60a85 30%, #dc18cc 45%, #a84dfc 55%, #3d66fd 65%, #0074ff 75%, #0484f0) 0 0 / calc(1250 * var(--zuxel));
+        }
+
+        #log {
+            grid-area: 1 / 1;
+            margin: 0;
+            padding: 1rem;
+            overflow-y: auto;
+            scrollbar-width: none;
+            font: inherit;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        #install[hidden] ~ #log {
+            grid-row: 1 / -1;
+            margin-bottom: calc(150 * var(--zuxel));
+        }
+
+        #install[hidden] ~ p, #install:not([hidden]) ~ #progress {
+            display: none;
+        }
+
+        #unsupported {
+            place-content: center;
+            text-align: center;
+            padding: 1rem;
+        }
+    </style>
+</head>
+<body class="loading">
+    <div id="app">
+        <h1>zune deploy</h1>
+        <div id="zune">
+            <button id="install" aria-label="Select an app to install" disabled></button>
+            <pre id="log" role="log" tabindex="0"></pre>
+            <p>
+                <b>.ccgame</b> or <b>[Deploy Kit].zip</b>
+            </p>
+            <progress id="progress"></progress>
+        </div>
+    </div>
+    <div id="unsupported" hidden>
+        <h1>Browser not supported</h1>
+        <p>Your browser doesn't support WebUSB.</p>
+        <h2>
+            <a href="https://www.microsoft.com/en-us/edge">Try Edge?</a>
+        </h2>
+    </div>
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
