@@ -17,6 +17,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="System.Formats.Nrbf" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>ZuneDeploy.Tests</_Parameter1>
     </AssemblyAttribute>
@@ -32,6 +36,7 @@
   </PropertyGroup>
 
   <Target Name="BuildNativeLib"
+          Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
           BeforeTargets="Build"
           Inputs="../NativeLib/CMakeLists.txt"
           Outputs="../NativeLib/build/$(NativeLibFile)">
@@ -39,6 +44,7 @@
     <Exec ConsoleToMSBuild="true" Command="cmake --build ../NativeLib/build" />
   </Target>
   <Target Name="CopyNative"
+          Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
           BeforeTargets="GetCopyToOutputDirectoryItems;AssignTargetPaths"
           DependsOnTargets="BuildNativeLib">
     <ItemGroup>
